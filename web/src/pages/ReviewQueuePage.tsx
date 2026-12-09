@@ -5,7 +5,7 @@ import CaseCard from '../components/CaseCard'
 import CaseView from '../components/CaseView'
 import DailyCard from '../components/DailyCard'
 
-type Queue = { cases: CaseSummary[]; practice: CaseSummary[]; pendingAcceptance: CaseSummary[] }
+type Queue = { cases: CaseSummary[]; practice: CaseSummary[]; pendingAcceptance: CaseSummary[]; sentBack: CaseSummary[] }
 
 export default function ReviewQueuePage() {
   const [q, setQ] = useState<Queue | null>(null)
@@ -15,11 +15,17 @@ export default function ReviewQueuePage() {
   if (error) return <main className="page"><div className="alert error" role="alert">{error}</div></main>
   if (!q) return <main className="page"><p className="muted">Loading queue…</p></main>
 
-  const pending = q.pendingAcceptance.length > 0 && (
+  const group = (title: string, list: CaseSummary[]) => list.length > 0 && (
     <section className="page" style={{ paddingBottom: 0, display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <h2 style={{ margin: 0, fontSize: 20, fontWeight: 500 }}>Waiting for editor check ({q.pendingAcceptance.length})</h2>
-      <div className="case-grid">{q.pendingAcceptance.map((c) => <CaseCard key={c.id} c={c} />)}</div>
+      <h2 style={{ margin: 0, fontSize: 20, fontWeight: 500 }}>{title} ({list.length})</h2>
+      <div className="case-grid">{list.map((c) => <CaseCard key={c.id} c={c} />)}</div>
     </section>
+  )
+  const pending = (
+    <>
+      {group('Waiting for editor check', q.pendingAcceptance)}
+      {group('Sent back for changes', q.sentBack)}
+    </>
   )
 
   if (!q.cases.length) {

@@ -9,7 +9,7 @@ import { api, TOKENS, type CaseSummary } from '@/lib/api'
 import { useSession } from '@/lib/session'
 import { C } from '@/lib/theme'
 
-type Queue = { cases: CaseSummary[]; practice: CaseSummary[]; pendingAcceptance: CaseSummary[] }
+type Queue = { cases: CaseSummary[]; practice: CaseSummary[]; pendingAcceptance: CaseSummary[]; sentBack: CaseSummary[] }
 
 export default function ReviewQueueScreen() {
   const { me } = useSession()
@@ -26,15 +26,21 @@ export default function ReviewQueueScreen() {
   if (error) return <View style={{ padding: 16 }}><Alert kind="error">{error}</Alert></View>
   if (!q) return <T style={{ padding: 16, color: C.ink2 }}>Loading queue…</T>
 
-  const pending = q.pendingAcceptance.length > 0 && (
+  const group = (title: string, list: CaseSummary[]) => list.length > 0 && (
     <Card style={{ gap: 8 }}>
-      <T weight="medium">Waiting for editor check ({q.pendingAcceptance.length})</T>
-      {q.pendingAcceptance.map((c) => (
+      <T weight="medium">{title} ({list.length})</T>
+      {list.map((c) => (
         <Pressable key={c.id} accessibilityRole="link" onPress={() => router.push({ pathname: '/case/[id]', params: { id: c.id } })} style={{ minHeight: 40, justifyContent: 'center' }}>
           <T style={{ color: C.accent }}>{c.title} ›</T>
         </Pressable>
       ))}
     </Card>
+  )
+  const pending = (
+    <>
+      {group('Waiting for editor check', q.pendingAcceptance)}
+      {group('Sent back for changes', q.sentBack)}
+    </>
   )
 
   if (!q.cases.length) {

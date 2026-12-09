@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { AGES, api, CATEGORIES, DISTRIBUTION, FITZ, fileToDataUrl, SEXES, TOKENS, type CaseDetail } from '../api'
 import ProfileCard from '../components/ProfileCard'
 import { useSession } from '../session'
@@ -65,9 +65,25 @@ function Thumbs({ urls, onRemove }: { urls: string[]; onRemove: (u: string) => v
   )
 }
 
+/** The form fields of a case the submitter is editing. The de-identification checks must be ticked again. */
+const draftFrom = (c: CaseDetail): Draft => ({
+  title: c.title, ageRange: c.ageRange, sex: c.sex, fitzpatrick: c.fitzpatrick, category: c.category, history: c.history,
+  distribution: c.distribution, clinicalImages: c.clinicalImages, dermoscopy: c.dermoscopy, histoImages: c.histoImages,
+  wsiLink: c.wsiLink, stains: c.stains, differential: c.differential, question: c.question,
+  deidentified: { noFaces: false, noIdentifiers: false, consent: false },
+})
+
 export default function SubmitPage() {
+  const editId = useSearchParams()[0].get('edit')
+  return <SubmitForm key={editId ?? 'new'} editId={editId} />
+}
+
+function SubmitForm({ editId }: { editId: string | null }) {
   const { me, refresh } = useSession()
+  const navigate = useNavigate()
+  const [editing, setEditing] = useState<CaseDetail | null>(null)
   const [d, setD] = useState<Draft>(() => {
+    if (editId) return EMPTY
     try { return { ...EMPTY, ...JSON.parse(localStorage.getItem(draftKey(me!.id)) ?? '{}') } } catch { return EMPTY }
   })
   const [uploading, setUploading] = useState<'clin' | 'histo' | null>(null)
@@ -78,6 +94,12 @@ export default function SubmitPage() {
   const errRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => { if (error) errRef.current?.focus() }, [error])
+  useEffect(() => {
+    if (!editId) return
+    api.getCase(editId)
+      .then((c) => { setEditing(c); setD(draftFrom(c)) })
+      .catch((e) => setError((e as Error).message))
+  }, [editId])
 
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((p) => ({ ...p, [k]: v }))
   const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v])
@@ -108,6 +130,11 @@ export default function SubmitPage() {
     setError(null)
     setBusy(true)
     try {
+      if (editing) {
+        await api.updateCase(editing.id, d)
+        navigate(`/cases/${editing.id}`)
+        return
+      }
       const c = await api.submitCase(d)
       localStorage.removeItem(draftKey(me!.id))
       setDone(c)
@@ -141,10 +168,16 @@ export default function SubmitPage() {
     <main className="page split">
       <form className="main" onSubmit={submit} noValidate>
         <div className="stack">
-          <span className="eyebrow">New case</span>
-          <h1 className="h1">Submit a case</h1>
-          <p className="lede">Share a de-identified case for dermatopathology review. Trainees practice on it, and an attending verifies the answer.</p>
+          <span className="eyebrow">{editId ? 'Edit case' : 'New case'}</span>
+          <h1 className="h1">{editId ? (editing?.title ?? 'Loading case…') : 'Submit a case'}</h1>
+          <p className="lede">{editId
+            ? 'Make the changes, tick the de-identification checks again, and resubmit. An editor checks the case again.'
+            : 'Share a de-identified case for dermatopathology review. Trainees practice on it, and an attending verifies the answer.'}</p>
         </div>
+
+        {editing?.editorNote && editing.status === 'returned' && (
+          <div className="alert info"><b>{editing.editorNote.by} asked for changes:</b> “{editing.editorNote.text}”</div>
+        )}
 
         {error && <div className="alert error" role="alert" tabIndex={-1} ref={errRef}>{error}</div>}
 
@@ -243,8 +276,12 @@ export default function SubmitPage() {
 
         <div className="actions">
           {notice && <span className="muted" role="status" style={{ marginRight: 'auto' }}>{notice}</span>}
-          <button type="button" className="btn" onClick={saveDraft}>Save draft</button>
-          <button type="submit" className="btn primary" disabled={busy || !!uploading}>{busy ? 'Submitting…' : 'Submit for review'}</button>
+          {editId
+            ? <Link className="btn" to={`/cases/${editId}`} style={{ textDecoration: 'none' }}>Cancel</Link>
+            : <button type="button" className="btn" onClick={saveDraft}>Save draft</button>}
+          <button type="submit" className="btn primary" disabled={busy || !!uploading || (!!editId && !editing)}>
+            {busy ? 'Submitting…' : editId ? (editing?.status === 'returned' ? 'Resubmit for review' : 'Save changes') : 'Submit for review'}
+          </button>
         </div>
       </form>
 

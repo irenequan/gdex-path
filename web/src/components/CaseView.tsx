@@ -156,6 +156,74 @@ function VerifyForm({ c, onDone }: { c: CaseDetail; onDone: (c: CaseDetail) => v
   )
 }
 
+/** Editor tools: accept, send back with a note, remove with a reason, or restore. */
+function EditorPanel({ c, act }: { c: CaseDetail; act: (msg: string, fn: () => Promise<CaseDetail>) => () => Promise<void> }) {
+  const [mode, setMode] = useState<'sendBack' | 'remove' | null>(null)
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const run = (msg: string, fn: () => Promise<CaseDetail>) => async (e?: FormEvent) => {
+    e?.preventDefault()
+    setBusy(true)
+    await act(msg, fn)()
+    setBusy(false); setMode(null); setText('')
+  }
+
+  if (c.status === 'removed') {
+    return (
+      <div className="card">
+        <h2>Removed</h2>
+        {c.removal && <p className="body2" style={{ fontSize: 14 }}>Removed by {c.removal.by}: “{c.removal.reason}”</p>}
+        <p className="body2 muted" style={{ fontSize: 14 }}>Only the submitter and editors can see this case.</p>
+        <button className="btn" type="button" disabled={busy} onClick={() => run('Case restored.', () => api.restoreCase(c.id))()}>Restore case</button>
+      </div>
+    )
+  }
+
+  const form = mode && (
+    <form className="stack" style={{ gap: 10 }} onSubmit={mode === 'sendBack'
+      ? run('Case sent back to the submitter.', () => api.sendBack(c.id, text))
+      : run('Case removed.', () => api.removeCase(c.id, text))}>
+      <label className="field">{mode === 'sendBack' ? 'What should the submitter change?' : 'Why is this case being removed?'}
+        <textarea rows={3} required minLength={5} maxLength={2000} value={text} onChange={(e) => setText(e.target.value)} autoFocus
+          placeholder={mode === 'sendBack' ? 'e.g. Crop the slide label out of H&E image 2.' : 'e.g. Identifiable patient photo.'} />
+      </label>
+      <p className="body2 muted" style={{ fontSize: 13, margin: 0 }}>The submitter sees this on the case page.</p>
+      <div className="actions" style={{ justifyContent: 'flex-start' }}>
+        <button className={`btn ${mode === 'remove' ? 'danger' : 'primary'}`} disabled={busy || text.trim().length < 5}>
+          {busy ? 'Saving…' : mode === 'sendBack' ? 'Send back' : 'Remove case'}
+        </button>
+        <button type="button" className="btn ghost" onClick={() => { setMode(null); setText('') }}>Cancel</button>
+      </div>
+    </form>
+  )
+
+  return (
+    <div className="card">
+      <h2>Editor check</h2>
+      {c.status === 'pending' ? (
+        <>
+          {c.editorNote && <p className="body2" style={{ fontSize: 14 }}>Resubmitted after: “{c.editorNote.text}”</p>}
+          <p className="body2" style={{ fontSize: 14 }}>Confirm the images are de-identified and usable. Accepting opens the case for review and gives the submitter +{TOKENS.caseAccepted}.</p>
+          {!mode && (
+            <div className="actions" style={{ justifyContent: 'flex-start', flexWrap: 'wrap' }}>
+              <button className="btn primary" type="button" disabled={busy} onClick={() => run('Case accepted and opened for review.', () => api.acceptCase(c.id))()}>Accept case</button>
+              <button className="btn" type="button" onClick={() => setMode('sendBack')}>Send back</button>
+              <button className="btn ghost" type="button" onClick={() => setMode('remove')}>Remove</button>
+            </div>
+          )}
+        </>
+      ) : (
+        <>
+          {c.status === 'returned' && c.editorNote && <p className="body2" style={{ fontSize: 14 }}>Sent back by {c.editorNote.by}: “{c.editorNote.text}” Waiting for the submitter to resubmit.</p>}
+          {c.status !== 'returned' && <p className="body2" style={{ fontSize: 14 }}>If a problem turns up, remove the case. It disappears from the library, queues and case of the day; you can restore it later.</p>}
+          {!mode && <button className="btn ghost" type="button" style={{ alignSelf: 'flex-start' }} onClick={() => setMode('remove')}>Remove case</button>}
+        </>
+      )}
+      {form}
+    </div>
+  )
+}
+
 export default function CaseView({ id, header }: { id: string; header?: ReactNode }) {
   const { me, refresh } = useSession()
   const [c, setC] = useState<CaseDetail | null>(null)
@@ -168,6 +236,7 @@ export default function CaseView({ id, header }: { id: string; header?: ReactNod
 
   const update = (msg: string) => (next: CaseDetail) => { setC(next); setFlash(msg); refresh(); window.scrollTo({ top: 0, behavior: 'smooth' }) }
   const act = (msg: string, fn: () => Promise<CaseDetail>) => async () => {
+    setError(null)
     try { update(msg)(await fn()) } catch (e) { setError((e as Error).message) }
   }
 
@@ -268,14 +337,23 @@ export default function CaseView({ id, header }: { id: string; header?: ReactNod
         </section>
 
         <aside className="side">
-          {c.status === 'pending' && me.canAccept && (
+          {isMine && c.status === 'returned' && (
             <div className="card">
-              <h2>Editor check</h2>
-              <p className="body2" style={{ fontSize: 14 }}>Confirm the images are de-identified and usable. The submitter earns +{TOKENS.caseAccepted}.</p>
-              <button className="btn primary" type="button" onClick={act('Case accepted and opened for review.', () => api.acceptCase(c.id))}>Accept case</button>
+              <h2>Changes requested</h2>
+              {c.editorNote && <p className="body2" style={{ fontSize: 14 }}>{c.editorNote.by}: “{c.editorNote.text}”</p>}
+              <Link className="btn primary" to={`/submit?edit=${c.id}`} style={{ textDecoration: 'none', alignSelf: 'flex-start' }}>Edit and resubmit</Link>
             </div>
           )}
-          {c.status === 'pending' && !me.canAccept && <div className="alert info">Waiting for an editor to check de-identification and image quality.</div>}
+          {isMine && c.status === 'removed' && !c.canModerate && (
+            <div className="alert info">An editor removed this case{c.removal ? `: “${c.removal.reason}”` : '.'} Only you and the editors can see it.</div>
+          )}
+          {c.canModerate && <EditorPanel c={c} act={act} />}
+          {c.status === 'pending' && !c.canModerate && (
+            <div className="alert info">
+              Waiting for an editor to check de-identification and image quality.
+              {c.canEdit && <> <Link to={`/submit?edit=${c.id}`}>Edit case</Link></>}
+            </div>
+          )}
           {canReview && <ReviewForm c={c} onDone={update(c.daily ? `Today’s case solved · +${TOKENS.daily} daily bonus. Compare your answer below.` : c.practice ? 'Review submitted. Compare your answer below.' : `Review submitted · +${TOKENS.review} tokens. Other reviews are now visible.`)} />}
           {c.myReviewId && c.status === 'open' && <div className="alert ok">You’ve reviewed this case. You’ll earn +{TOKENS.match} more if your diagnosis matches the verified answer.</div>}
           {isMine && c.status === 'open' && <div className="alert info">This is your case. Reviews from other sites will appear here.</div>}

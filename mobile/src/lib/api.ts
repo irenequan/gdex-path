@@ -3,7 +3,7 @@ import { accessToken } from './supabase'
 
 export { API_BASE }
 
-export type Status = 'pending' | 'open' | 'verified' | 'teaching'
+export type Status = 'pending' | 'returned' | 'open' | 'verified' | 'teaching' | 'removed'
 
 export interface User {
   id: string
@@ -82,6 +82,13 @@ export interface CaseDetail extends CaseSummary {
   myReviewId: string | null
   revealed: boolean
   reviews: Review[]
+  /** Editor feedback; only the submitter and editors get these. */
+  editorNote: { text: string; by: string; at: string } | null
+  removal: { reason: string; by: string; at: string } | null
+  /** The submitter can still edit (waiting for an editor, or sent back). */
+  canEdit: boolean
+  /** The viewer is an editor: may send back, remove and restore. */
+  canModerate: boolean
 }
 
 export interface Reward { id: string; title: string; description: string; cost: number }
@@ -164,10 +171,14 @@ export const api = {
     return request<{ total: number; sites: number; facets: Facets; cases: CaseSummary[] }>(`/api/cases?${qs}`)
   },
   daily: () => request<Daily>('/api/daily'),
-  reviewQueue: () => request<{ cases: CaseSummary[]; practice: CaseSummary[]; pendingAcceptance: CaseSummary[] }>('/api/review-queue'),
+  reviewQueue: () => request<{ cases: CaseSummary[]; practice: CaseSummary[]; pendingAcceptance: CaseSummary[]; sentBack: CaseSummary[] }>('/api/review-queue'),
   getCase: (id: string) => request<CaseDetail>(`/api/cases/${id}`),
   submitCase: (body: unknown) => request<CaseDetail>('/api/cases', { method: 'POST', body }),
   acceptCase: (id: string) => request<CaseDetail>(`/api/cases/${id}/accept`, { method: 'POST' }),
+  updateCase: (id: string, body: unknown) => request<CaseDetail>(`/api/cases/${id}`, { method: 'PUT', body }),
+  sendBack: (id: string, note: string) => request<CaseDetail>(`/api/cases/${id}/send-back`, { method: 'POST', body: { note } }),
+  removeCase: (id: string, reason: string) => request<CaseDetail>(`/api/cases/${id}/remove`, { method: 'POST', body: { reason } }),
+  restoreCase: (id: string) => request<CaseDetail>(`/api/cases/${id}/restore`, { method: 'POST' }),
   submitReview: (id: string, body: unknown) => request<CaseDetail>(`/api/cases/${id}/reviews`, { method: 'POST', body }),
   reveal: (id: string) => request<CaseDetail>(`/api/cases/${id}/reveal`, { method: 'POST' }),
   verifyCase: (id: string, body: unknown) => request<CaseDetail>(`/api/cases/${id}/verify`, { method: 'POST', body }),
@@ -187,6 +198,8 @@ export const api = {
 
 export const STATUS: Record<Status, { label: string; bg: string; fg: string }> = {
   pending: { label: 'Editor check', bg: '#fbf0dc', fg: '#7a4b00' },
+  returned: { label: 'Sent back', bg: '#fde8e4', fg: '#8a2f1d' },
+  removed: { label: 'Removed', bg: '#ececec', fg: '#555555' },
   open: { label: 'Open for review', bg: '#e8e9f8', fg: '#464b8c' },
   verified: { label: 'Verified', bg: '#e3f3ee', fg: '#1d6b5a' },
   teaching: { label: 'Teaching file', bg: '#f1e9f5', fg: '#6b3f7d' },

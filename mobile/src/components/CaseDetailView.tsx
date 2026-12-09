@@ -1,4 +1,5 @@
 import { Image } from 'expo-image'
+import { router } from 'expo-router'
 import * as WebBrowser from 'expo-web-browser'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Alert as Confirm, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native'
@@ -138,6 +139,66 @@ function VerifyForm({ c, onDone }: { c: CaseDetail; onDone: (c: CaseDetail) => v
   )
 }
 
+/** Editor tools: accept, send back with a note, remove with a reason, or restore. */
+function EditorPanel({ c, act }: { c: CaseDetail; act: (msg: string, fn: () => Promise<CaseDetail>) => () => Promise<void> }) {
+  const [mode, setMode] = useState<'sendBack' | 'remove' | null>(null)
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const run = (msg: string, fn: () => Promise<CaseDetail>) => async () => {
+    setBusy(true)
+    await act(msg, fn)()
+    setBusy(false); setMode(null); setText('')
+  }
+
+  if (c.status === 'removed') {
+    return (
+      <Card>
+        <H2>Removed</H2>
+        {c.removal && <T style={st.small}>Removed by {c.removal.by}: “{c.removal.reason}”</T>}
+        <T style={[st.small, { color: C.muted }]}>Only the submitter and editors can see this case.</T>
+        <Button title="Restore case" variant="secondary" busy={busy} onPress={run('Case restored.', () => api.restoreCase(c.id))} />
+      </Card>
+    )
+  }
+
+  const form = mode && (
+    <View style={{ gap: 10 }}>
+      <Field label={mode === 'sendBack' ? 'What should the submitter change?' : 'Why is this case being removed?'} multiline value={text} onChangeText={setText}
+        placeholder={mode === 'sendBack' ? 'e.g. Crop the slide label out of H&E image 2.' : 'e.g. Identifiable patient photo.'} />
+      <T style={[st.small, { color: C.muted }]}>The submitter sees this on the case page.</T>
+      <Button title={mode === 'sendBack' ? 'Send back' : 'Remove case'} busy={busy} disabled={text.trim().length < 5}
+        onPress={mode === 'sendBack' ? run('Case sent back to the submitter.', () => api.sendBack(c.id, text)) : run('Case removed.', () => api.removeCase(c.id, text))} />
+      <Button title="Cancel" variant="white" onPress={() => { setMode(null); setText('') }} />
+    </View>
+  )
+
+  return (
+    <Card>
+      <H2>Editor check</H2>
+      {c.status === 'pending' ? (
+        <>
+          {c.editorNote && <T style={st.small}>Resubmitted after: “{c.editorNote.text}”</T>}
+          <T style={st.small}>Confirm the images are de-identified and usable. Accepting opens the case for review and gives the submitter +{TOKENS.caseAccepted}.</T>
+          {!mode && (
+            <>
+              <Button title="Accept case" busy={busy} onPress={run('Case accepted and opened for review.', () => api.acceptCase(c.id))} />
+              <Button title="Send back" variant="secondary" onPress={() => setMode('sendBack')} />
+              <Button title="Remove" variant="white" onPress={() => setMode('remove')} />
+            </>
+          )}
+        </>
+      ) : (
+        <>
+          {c.status === 'returned' && c.editorNote && <T style={st.small}>Sent back by {c.editorNote.by}: “{c.editorNote.text}” Waiting for the submitter to resubmit.</T>}
+          {c.status !== 'returned' && <T style={st.small}>If a problem turns up, remove the case. It disappears from the library, queues and case of the day; you can restore it later.</T>}
+          {!mode && <Button title="Remove case" variant="white" onPress={() => setMode('remove')} />}
+        </>
+      )}
+      {form}
+    </Card>
+  )
+}
+
 export default function CaseDetailView({ id, top, underHeader }: { id: string; top?: ReactNode; underHeader?: boolean }) {
   const headerSpace = useHeaderSpace()
   const { me, refresh } = useSession()
@@ -154,6 +215,7 @@ export default function CaseDetailView({ id, top, underHeader }: { id: string; t
   }
   useEffect(() => { if (flash) scroll.current?.scrollTo({ y: 0, animated: true }) }, [flash])
   const act = (msg: string, fn: () => Promise<CaseDetail>) => async () => {
+    setError(null)
     try { update(msg)(await fn()) } catch (e) { setError((e as Error).message) }
   }
 
@@ -219,14 +281,19 @@ export default function CaseDetailView({ id, top, underHeader }: { id: string; t
         )}
       </Card>
 
-      {c.status === 'pending' && me.canAccept && (
+      {isMine && c.status === 'returned' && (
         <Card>
-          <H2>Editor check</H2>
-          <T style={{ color: C.ink2, fontSize: 14, lineHeight: 20 }}>Confirm images are de-identified and usable. The submitter earns +{TOKENS.caseAccepted}.</T>
-          <Button title="Accept case" onPress={act('Case accepted and opened for review.', () => api.acceptCase(c.id))} />
+          <H2>Changes requested</H2>
+          {c.editorNote && <T style={st.small}>{c.editorNote.by}: “{c.editorNote.text}”</T>}
+          <Button title="Edit and resubmit" onPress={() => router.push({ pathname: '/submit', params: { edit: c.id } })} />
         </Card>
       )}
-      {c.status === 'pending' && !me.canAccept && <Alert kind="info">This case is waiting for an editor to check de-identification and image quality.</Alert>}
+      {isMine && c.status === 'removed' && !c.canModerate && (
+        <Alert kind="info">An editor removed this case{c.removal ? `: “${c.removal.reason}”` : '.'} Only you and the editors can see it.</Alert>
+      )}
+      {c.canModerate && <EditorPanel c={c} act={act} />}
+      {c.status === 'pending' && !c.canModerate && <Alert kind="info">This case is waiting for an editor to check de-identification and image quality.</Alert>}
+      {c.status === 'pending' && c.canEdit && <Button title="Edit case" variant="white" onPress={() => router.push({ pathname: '/submit', params: { edit: c.id } })} />}
       {canReview && <ReviewForm c={c} onDone={update(c.daily ? `Today’s case solved · +${TOKENS.daily} daily bonus. Compare your answer above.` : c.practice ? 'Review submitted. Compare your answer above.' : `Review submitted · +${TOKENS.review} tokens. Other reviews are now visible.`)} />}
       {c.myReviewId && c.status === 'open' && <Alert kind="ok">You’ve reviewed this case. You’ll earn +{TOKENS.match} more if your diagnosis matches the verified answer.</Alert>}
       {isMine && c.status === 'open' && <Alert kind="info">This is your case. Reviews from other sites will appear below.</Alert>}
@@ -276,5 +343,6 @@ const st = StyleSheet.create({
   review: { backgroundColor: C.field, borderRadius: 16, padding: 12, gap: 4 },
   match: { fontSize: 12, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, overflow: 'hidden' },
   dailyTag: { fontSize: 12, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, overflow: 'hidden', backgroundColor: C.pink, color: '#fff' },
+  small: { color: C.ink2, fontSize: 14, lineHeight: 20 },
   answer: { backgroundColor: C.okBg, borderWidth: 1, borderColor: '#bfe0d9', borderRadius: R.card, padding: 16, gap: 6 },
 })

@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { Image } from 'expo-image'
 import * as ImagePicker from 'expo-image-picker'
-import { router } from 'expo-router'
+import { router, useLocalSearchParams } from 'expo-router'
 import { useEffect, useState } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { Alert, Button, Card, Check, Chip, Eyebrow, Field, Glass, H1, H2, PickerField, Screen, T } from '@/components/ui'
@@ -48,9 +48,23 @@ function ImageSlot({ title, hint, urls, busy, onAdd, onRemove }: {
   )
 }
 
+/** The form fields of a case the submitter is editing. The de-identification checks must be ticked again. */
+const draftFrom = (c: CaseDetail): Draft => ({
+  title: c.title, ageRange: c.ageRange, sex: c.sex, fitzpatrick: c.fitzpatrick, category: c.category, history: c.history,
+  distribution: c.distribution, clinicalImages: c.clinicalImages, dermoscopy: c.dermoscopy, histoImages: c.histoImages,
+  wsiLink: c.wsiLink, stains: c.stains, differential: c.differential, question: c.question,
+  deidentified: { noFaces: false, noIdentifiers: false, consent: false },
+})
+
 export default function SubmitScreen() {
+  const { edit } = useLocalSearchParams<{ edit?: string }>()
+  return <SubmitForm key={edit || 'new'} editId={edit || null} />
+}
+
+function SubmitForm({ editId }: { editId: string | null }) {
   const { me, refresh } = useSession()
   const [d, setD] = useState<Draft>(EMPTY)
+  const [editing, setEditing] = useState<CaseDetail | null>(null)
   const [uploading, setUploading] = useState<'clin' | 'histo' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -58,9 +72,20 @@ export default function SubmitScreen() {
   const [done, setDone] = useState<CaseDetail | null>(null)
 
   useEffect(() => {
-    if (!me) return
+    if (!editId) return
+    api.getCase(editId).then((c) => { setEditing(c); setD(draftFrom(c)) }).catch((e) => setError((e as Error).message))
+  }, [editId])
+
+  useEffect(() => {
+    if (!me || editId) return
     AsyncStorage.getItem(draftKey(me.id)).then((raw) => setD(raw ? { ...EMPTY, ...JSON.parse(raw) } : EMPTY))
-  }, [me?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [me?.id, editId]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Leave edit mode (the tab keeps its params) and open the case.
+  const leaveEdit = (caseId: string) => {
+    router.setParams({ edit: '' })
+    router.push({ pathname: '/case/[id]', params: { id: caseId } })
+  }
 
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((p) => ({ ...p, [k]: v }))
   const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v])
@@ -96,6 +121,12 @@ export default function SubmitScreen() {
     setBusy(true)
     setError(null)
     try {
+      if (editing) {
+        await api.updateCase(editing.id, d)
+        refresh()
+        leaveEdit(editing.id)
+        return
+      }
       const c = await api.submitCase(d)
       await AsyncStorage.removeItem(draftKey(me!.id))
       setDone(c)
@@ -127,9 +158,14 @@ export default function SubmitScreen() {
   return (
     <Screen>
       <View style={{ gap: 6 }}>
-        <H1>Submit a case</H1>
-        <T style={{ color: C.ink2, lineHeight: 22 }}>Share a de-identified case for dermatopathology review. Trainees practice on it, and an attending verifies the answer.</T>
+        <H1>{editId ? 'Edit case' : 'Submit a case'}</H1>
+        <T style={{ color: C.ink2, lineHeight: 22 }}>{editId
+          ? 'Make the changes, tick the de-identification checks again, and resubmit. An editor checks the case again.'
+          : 'Share a de-identified case for dermatopathology review. Trainees practice on it, and an attending verifies the answer.'}</T>
       </View>
+      {editing?.editorNote && editing.status === 'returned' && (
+        <Alert kind="info">{editing.editorNote.by} asked for changes: “{editing.editorNote.text}”</Alert>
+      )}
 
       <Glass style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 14 }}>
         <T style={{ fontFamily: F.light, fontSize: 34, color: C.ink }}>+{TOKENS.caseAccepted}</T>
@@ -183,8 +219,10 @@ export default function SubmitScreen() {
       </Card>
 
       {notice && <Alert kind="ok">{notice}</Alert>}
-      <Button title="Submit for review" onPress={submit} busy={busy} disabled={!!uploading} />
-      <Button title="Save draft" variant="white" onPress={saveDraft} />
+      <Button title={editId ? (editing?.status === 'returned' ? 'Resubmit for review' : 'Save changes') : 'Submit for review'} onPress={submit} busy={busy} disabled={!!uploading || (!!editId && !editing)} />
+      {editId
+        ? <Button title="Cancel" variant="white" onPress={() => leaveEdit(editId)} />
+        : <Button title="Save draft" variant="white" onPress={saveDraft} />}
 
       <Card>
         <H2>What happens next</H2>

@@ -56,6 +56,8 @@ npm run mobile
 
 Sign in with an email and password; "New here? Create an account" makes one. New accounts then create a profile (name, one or more roles, institution, country). Editor and Dermatopathology attending permissions only take effect for emails listed in `GDEX_STAFF_EMAILS` in `.env`. To set a password on an existing account without email (for example one made earlier with an email link), run `node scripts/set-password.mjs <email>` from the project root and type the new password when asked.
 
+**Screening submissions.** New cases wait for an editor (staff email plus the Editor or Dermatopathology attending role). On the case page an editor can **Accept** it, **Send back** with a note (the submitter sees the note, edits the case and resubmits), or **Remove** it with a reason. Editors can also remove a case at any later stage and **Restore** it. Pending, sent-back and removed cases are only visible to their submitter and editors; the Review page lists cases waiting for a check and cases sent back.
+
 1. A **Clinician** submits a case. It waits in *Editor check*.
 2. An **Editor** or **Dermatopathology attending** accepts it (submitter +5). An attending can later verify the diagnosis (+5 for the attending, +2 for each reviewer whose diagnosis matches) and send it to grand rounds (submitter +2).
 3. **Fellows, residents and students** review open cases (+3). Other reviewers' answers stay hidden until you submit your own.

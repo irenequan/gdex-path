@@ -96,6 +96,9 @@ const diagnosisMatches = (a, b) => {
   return !!x && !!y && (x === y || x.includes(y) || y.includes(x));
 };
 const isPractice = (c) => c.status === 'verified' || c.status === 'teaching';
+// Pending, sent-back and removed cases are only visible to their submitter and to editors.
+const HIDDEN = new Set(['pending', 'returned', 'removed']);
+const canSee = (c, me) => !HIDDEN.has(c.status) || (!!me && (c.submitterId === me.id || isEditor(me)));
 const revealed = (c, me) => !!me && db.reveals.some((r) => r.userId === me.id && r.caseId === c.id);
 
 class HttpError extends Error {
@@ -213,6 +216,11 @@ function caseDetail(c, me) {
     practice: isPractice(c),
     daily: isDailyToday(c),
     reviewsVisible: seesAll,
+    // Editor feedback: only the submitter and editors see it.
+    editorNote: (owner || isEditor(me)) && c.editorNote ? { text: c.editorNote.text, at: c.editorNote.at, by: author(c.editorNote.byId).name } : null,
+    removal: (owner || isEditor(me)) && c.removal ? { reason: c.removal.reason, at: c.removal.at, by: author(c.removal.byId).name } : null,
+    canEdit: owner && (c.status === 'pending' || c.status === 'returned'),
+    canModerate: isEditor(me),
     myReviewId: myReview?.id ?? null,
     revealed: revealed(c, me),
     reviews: c.reviews.map((r) => {
@@ -270,7 +278,7 @@ route('POST', '/api/me', ({ me, body, auth }) => {
 });
 
 route('GET', '/api/cases', ({ query, me, auth }) => {
-  const visible = db.cases.filter((c) => c.status !== 'pending' || c.submitterId === me?.id || isEditor(me));
+  const visible = db.cases.filter((c) => canSee(c, me));
 
   // Facet options come from all visible cases, with counts.
   const facets = {};
@@ -282,7 +290,9 @@ route('GET', '/api/cases', ({ query, me, auth }) => {
 
   const q = norm(query.get('q'));
   const fitzGroups = { 'I–II': ['I', 'II'], 'III–IV': ['III', 'IV'], 'V–VI': ['V', 'VI'] };
+  // Removed cases stay out of the library unless someone filters for them.
   let list = visible.filter((c) => {
+    if (c.status === 'removed' && query.get('status') !== 'removed') return false;
     for (const key of Object.keys(FACETS)) {
       const want = query.get(key);
       if (!want) continue;
@@ -320,7 +330,9 @@ route('GET', '/api/review-queue', ({ me, auth }) => {
   return {
     cases: db.cases.filter((c) => c.status === 'open' && untouched(c)).sort(byAge).map(caseSummary),
     practice: db.cases.filter((c) => isPractice(c) && untouched(c)).sort(byAge).map(caseSummary),
-    pendingAcceptance: isEditor(me) ? db.cases.filter((c) => c.status === 'pending').map(caseSummary) : [],
+    pendingAcceptance: isEditor(me) ? db.cases.filter((c) => c.status === 'pending').sort(byAge).map(caseSummary) : [],
+    // Sent back: to editors, every case waiting on its submitter; to everyone else, their own.
+    sentBack: db.cases.filter((c) => c.status === 'returned' && (isEditor(me) || c.submitterId === me.id)).sort(byAge).map(caseSummary),
   };
 });
 
@@ -371,20 +383,16 @@ route('POST', '/api/daily', ({ me, body, auth }) => {
 
 route('GET', '/api/cases/:id', ({ params, me, auth }) => {
   const c = db.cases.find((x) => x.id === params.id);
-  need(c, 404, 'Case not found');
+  need(c && canSee(c, me), 404, 'Case not found');
   return caseDetail(c, me);
 });
 
-route('POST', '/api/cases', ({ body, me, auth }) => {
-  needMe(me, auth);
-  const b = body || {};
+// The fields a submitter writes, checked the same way on submit and on resubmit.
+function caseFields(b = {}) {
   need(String(b.title || '').trim(), 400, 'Add a short case title');
   need(String(b.history || '').trim(), 400, 'Add the clinical history');
   need(b.deidentified?.noFaces && b.deidentified?.noIdentifiers && b.deidentified?.consent, 400, 'Complete all three de-identification checks before submitting');
-  const palette = [['#c9b3a8', '#b9a4cf'], ['#b89f93', '#a993c9'], ['#a88f83', '#bba7d6'], ['#d6c3bb', '#c4b3db']];
-  const [clin, he] = palette[db.cases.length % palette.length];
-  const c = {
-    id: id('c'),
+  return {
     title: String(b.title).trim(),
     ageRange: b.ageRange || '18–39', sex: b.sex || 'Not stated', fitzpatrick: b.fitzpatrick || 'Not stated',
     category: b.category || 'Inflammatory',
@@ -393,12 +401,80 @@ route('POST', '/api/cases', ({ body, me, auth }) => {
     clinicalImages: cleanList(b.clinicalImages),
     histoImages: cleanList(b.histoImages),
     dermoscopy: !!b.dermoscopy, wsiLink: String(b.wsiLink || ''), stains: String(b.stains || ''),
-    differential: String(b.differential || ''), question: String(b.question || ''), program: '', source: null,
+    differential: String(b.differential || ''), question: String(b.question || ''),
+  };
+}
+
+const findCase = (cid, me) => {
+  const c = db.cases.find((x) => x.id === cid);
+  need(c && canSee(c, me), 404, 'Case not found');
+  return c;
+};
+
+route('POST', '/api/cases', ({ body, me, auth }) => {
+  needMe(me, auth);
+  const fields = caseFields(body || {});
+  const palette = [['#c9b3a8', '#b9a4cf'], ['#b89f93', '#a993c9'], ['#a88f83', '#bba7d6'], ['#d6c3bb', '#c4b3db']];
+  const [clin, he] = palette[db.cases.length % palette.length];
+  const c = {
+    id: id('c'),
+    ...fields, program: '', source: null,
     submitterId: me.id, site: me.institution, region: me.region,
     status: 'pending', colors: { clin, he },
     createdAt: new Date().toISOString(), verified: null, reviews: [],
   };
   db.cases.push(c);
+  save();
+  return caseDetail(c, me);
+});
+
+// The submitter edits a case that is waiting for an editor or was sent back; it goes (back) to the editors.
+route('PUT', '/api/cases/:id', ({ params, body, me, auth }) => {
+  needMe(me, auth);
+  const c = findCase(params.id, me);
+  need(c.submitterId === me.id, 403, 'Only the person who submitted this case can edit it');
+  need(c.status === 'pending' || c.status === 'returned', 400, 'This case can no longer be edited');
+  Object.assign(c, caseFields(body || {}));
+  if (c.status === 'returned') { c.status = 'pending'; c.resubmittedAt = new Date().toISOString(); }
+  save();
+  return caseDetail(c, me);
+});
+
+const editorText = (v, label) => text(v, label, 5, 2000);
+
+// An editor returns a pending case to its submitter with a note saying what to change.
+route('POST', '/api/cases/:id/send-back', ({ params, body, me, auth }) => {
+  needMe(me, auth);
+  need(isEditor(me), 403, 'Only an editor can send a case back');
+  const c = findCase(params.id, me);
+  need(c.status === 'pending', 400, 'Only cases waiting for an editor can be sent back');
+  c.status = 'returned';
+  c.editorNote = { text: editorText(body?.note, 'The note'), byId: me.id, at: new Date().toISOString() };
+  save();
+  return caseDetail(c, me);
+});
+
+// An editor takes a case down (any stage). It disappears for everyone but its submitter and editors.
+route('POST', '/api/cases/:id/remove', ({ params, body, me, auth }) => {
+  needMe(me, auth);
+  need(isEditor(me), 403, 'Only an editor can remove a case');
+  const c = findCase(params.id, me);
+  need(c.status !== 'removed', 400, 'This case is already removed');
+  c.removal = { reason: editorText(body?.reason, 'The reason'), byId: me.id, at: new Date().toISOString(), previousStatus: c.status };
+  c.status = 'removed';
+  for (const [day, cid] of Object.entries(db.dailyPins ?? {})) if (cid === c.id) delete db.dailyPins[day];
+  save();
+  return caseDetail(c, me);
+});
+
+// Undo a removal: the case goes back to the stage it was at.
+route('POST', '/api/cases/:id/restore', ({ params, me, auth }) => {
+  needMe(me, auth);
+  need(isEditor(me), 403, 'Only an editor can restore a case');
+  const c = findCase(params.id, me);
+  need(c.status === 'removed', 400, 'This case is not removed');
+  c.status = c.removal?.previousStatus || 'pending';
+  delete c.removal;
   save();
   return caseDetail(c, me);
 });
@@ -521,7 +597,7 @@ const canModerate = (item, me) => !!me && (item.authorId === me.id || isEditor(m
 const lastActivity = (p) => p.comments.reduce((t, c) => (c.createdAt > t ? c.createdAt : t), p.createdAt);
 const linkedCase = (caseId, me, isAuthor = false) => {
   const c = caseId && db.cases.find((x) => x.id === caseId);
-  return c ? { id: c.id, title: c.title, practice: isPractice(c), solved: isAuthor || (!!me && (revealed(c, me) || c.reviews.some((r) => r.userId === me.id))) } : null;
+  return c && canSee(c, me) ? { id: c.id, title: c.title, practice: isPractice(c), solved: isAuthor || (!!me && (revealed(c, me) || c.reviews.some((r) => r.userId === me.id))) } : null;
 };
 const postSummary = (p, me) => ({
   id: p.id, title: p.title, topic: p.topic, excerpt: p.body.length > 220 ? `${p.body.slice(0, 217).trimEnd()}…` : p.body,
@@ -568,7 +644,7 @@ route('POST', '/api/forum', ({ body, me, auth }) => {
   let caseId = null;
   if (b.caseId) {
     const c = db.cases.find((x) => x.id === b.caseId);
-    need(c && c.status !== 'pending', 400, 'That case cannot be linked');
+    need(c && !HIDDEN.has(c.status), 400, 'That case cannot be linked');
     caseId = c.id;
   }
   const p = { id: id('fp'), authorId: me.id, topic, caseId, title: text(b.title, 'Title', 5, 140), body: text(b.body, 'Your post', 1, 5000), createdAt: new Date().toISOString(), comments: [] };
@@ -652,7 +728,7 @@ function readBody(req) {
 const server = http.createServer(async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, OPTIONS');
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
 
   const url = new URL(req.url, 'http://x');
@@ -678,7 +754,7 @@ const server = http.createServer(async (req, res) => {
       const params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])]));
       const auth = await identify(req.headers.authorization);
       const me = auth ? userById(auth.id) ?? null : null;
-      const body = req.method === 'POST' ? await readBody(req) : null;
+      const body = req.method === 'POST' || req.method === 'PUT' ? await readBody(req) : null;
       const result = await r.handler({ params, query: url.searchParams, body, me, auth });
       await flush();
       return send(200, result);

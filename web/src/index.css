@@ -124,6 +124,8 @@ fieldset.bare legend { padding: 0; margin-bottom: 8px; }
 .btn.primary { background: var(--ink); color: var(--white); }
 .btn.primary:hover:not(:disabled) { background: #3a3540; color: var(--white); }
 .btn.white { background: var(--white); }
+.btn.danger { background: var(--err); color: var(--white); }
+.btn.danger:hover:not(:disabled) { filter: brightness(0.92); }
 .btn.ghost { background: transparent; padding-left: 4px; padding-right: 4px; color: var(--accent); }
 .btn.sm { padding: 8px 14px; font-size: 14px; }
 .btn.block { width: 100%; }
