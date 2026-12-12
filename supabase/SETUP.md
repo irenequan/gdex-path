@@ -24,7 +24,7 @@ Dashboard → **Authentication**:
 - **Sign In / Providers → Email**: Email enabled. GDEx signs people in with an email and password.
   - **Confirm email off**: new accounts can sign in straight away and no email is needed. Anyone can then register with any address, so don't put an email in `GDEX_STAFF_EMAILS` before that person has created their account.
   - **Confirm email on**: new accounts must click a confirmation link first. Only turn this on once emails are delivered reliably (see the email note below).
-- **URL Configuration**: **Site URL** is the website's address (`https://gdex.netlify.app`, or `http://localhost:5173` when testing on your Mac). Under **Redirect URLs** add `https://gdex.netlify.app/**` and `http://localhost:5173/**`. Confirmation and password-reset links go back to these addresses.
+- **URL Configuration**: **Site URL** is the website's address (`https://gdex-path.netlify.app`, or `http://localhost:5173` when testing on your Mac). Under **Redirect URLs** add `https://gdex-path.netlify.app/**` and `http://localhost:5173/**`. Confirmation and password-reset links go back to these addresses.
 
 To give an existing account a password without email (for example one made with an email link earlier), run `node scripts/set-password.mjs <email>` from the project root and type the password when asked. It also marks the email confirmed.
 
