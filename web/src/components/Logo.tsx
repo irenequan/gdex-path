@@ -10,8 +10,8 @@ export function Mark({ height = 40, tone = 'dark' }: { height?: number; tone?: '
   return (
     <svg width={(height * 43) / 76} height={height} viewBox="0 0 43 76" aria-hidden="true" style={{ flexShrink: 0 }}>
       <g fill="none" stroke={ink}>
-        <path d="M26.34 39.08 A13.5 13.5 0 1 0 33.47 50.06" strokeWidth="6.5" />
-        <line x1="25" y1="49.9" x2="36.6" y2="49.9" strokeWidth="5.5" />
+        <path d="M26.34 39.08 A13.5 13.5 0 1 0 33.5 51" strokeWidth="6.5" />
+        <line x1="25" y1="48.35" x2="36.75" y2="48.35" strokeWidth="5.7" />
         <line x1="5" y1="4" x2="8.6" y2="9.2" strokeWidth="4.5" />
         <line x1="10.3" y1="11.6" x2="24.4" y2="32" strokeWidth="6" />
       </g>

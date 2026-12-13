@@ -36,8 +36,8 @@ export function Mark({ height = 40, tone = 'light' }: { height?: number; tone?: 
     <View aria-hidden style={{ width: w, height }}>
       <Svg width={w} height={height} viewBox="0 0 43 76">
         <G fill="none" stroke={ink}>
-          <Path d="M26.34 39.08 A13.5 13.5 0 1 0 33.47 50.06" strokeWidth={6.5} />
-          <Line x1={25} y1={49.9} x2={36.6} y2={49.9} strokeWidth={5.5} />
+          <Path d="M26.34 39.08 A13.5 13.5 0 1 0 33.5 51" strokeWidth={6.5} />
+          <Line x1={25} y1={48.35} x2={36.75} y2={48.35} strokeWidth={5.7} />
           <Line x1={5} y1={4} x2={8.6} y2={9.2} strokeWidth={4.5} />
           <Line x1={10.3} y1={11.6} x2={24.4} y2={32} strokeWidth={6} />
         </G>
