@@ -47,7 +47,7 @@ export function Mark({ height = 40, tone = 'light' }: { height?: number; tone?: 
         <Rect x={3} y={70} width={37} height={3.6} rx={1.8} fill={ink} />
         <Circle cx={17.5} cy={50.6} r={6.2} fill={C.pink} />
         <G fill="none" stroke="#fff" strokeWidth={1.1}>
-          <Ellipse cx={17.5} cy={50.6} rx={2.5} ry={6.2} />
+          <Ellipse cx={17.5} cy={50.6} rx={3.1} ry={6.2} />
           <Line x1={11.3} y1={50.6} x2={23.7} y2={50.6} />
           <Line x1={17.5} y1={44.4} x2={17.5} y2={56.8} />
         </G>

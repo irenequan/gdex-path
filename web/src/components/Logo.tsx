@@ -21,7 +21,7 @@ export function Mark({ height = 40, tone = 'dark' }: { height?: number; tone?: '
       <rect x="3" y="70" width="37" height="3.6" rx="1.8" fill={ink} />
       <circle cx="17.5" cy="50.6" r="6.2" fill={BRAND.pink} />
       <g fill="none" stroke="#fff" strokeWidth="1.1">
-        <ellipse cx="17.5" cy="50.6" rx="2.5" ry="6.2" />
+        <ellipse cx="17.5" cy="50.6" rx="3.1" ry="6.2" />
         <line x1="11.3" y1="50.6" x2="23.7" y2="50.6" />
         <line x1="17.5" y1="44.4" x2="17.5" y2="56.8" />
       </g>
