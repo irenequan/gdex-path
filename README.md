@@ -7,7 +7,6 @@ server/   Node API (no dependencies): rules, Supabase sign-in checks, data in Su
 supabase/ Database schema and setup steps for Supabase
 web/      React + Vite + React Router web app
 mobile/   Expo (SDK 58) + Expo Router app for iOS and Android
-site/     Main GDEx website (plain HTML, Netlify Forms), served at gdex.netlify.app
 ```
 
 All three share one API, so a case submitted on a phone shows up on the web and the other way round.
@@ -49,7 +48,7 @@ npm run mobile
 
 - **Server on Render** (free): Render → New → **Blueprint** → this repo. It reads [render.yaml](render.yaml); enter `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` and `GDEX_STAFF_EMAILS` when asked. Free services sleep when idle (first request then takes ~30 s).
 - **Website on Netlify** (free): Netlify → Add new project → Import from GitHub → this repo. It reads [netlify.toml](netlify.toml); add the environment variable `API_URL` = your Render address (e.g. `https://gdex-api.onrender.com`). Netlify forwards `/api`, `/samples` and `/uploads` there.
-- **Main website on Netlify**: a second Netlify project from this repo with **Base directory** `site` (it reads [site/netlify.toml](site/netlify.toml), no build step). Turn on form detection under Forms so the Contact and Join forms are collected. The DermPath app lives at `gdex-path.netlify.app`.
+- **Main website**: the GDEx main site (gdex.netlify.app) lives in its own repository, [irenequan/gdex](https://github.com/irenequan/gdex). This app is served at `gdex-path.netlify.app`.
 - **Supabase**: Authentication → URL Configuration → Site URL = the Netlify address; add `https://<your-site>.netlify.app/**` to Redirect URLs.
 - **Only one server per database**: once Render is live, don't run `npm run server` against the same Supabase project at the same time (or clear `SUPABASE_SECRET_KEY` in your local `.env` to use the local file).
 - **Phone app** against the hosted server: start Expo with `EXPO_PUBLIC_API_URL=https://<your-service>.onrender.com npm run mobile`.
